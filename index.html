@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Harmonium — Für Elise</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,500;1,400&family=Crimson+Pro:wght@300;400&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="page-wrap">
+    <header>
+      <h1>Harmonium</h1>
+      <p class="subtitle">Für Elise — Ludwig van Beethoven</p>
+    </header>
+
+    <main class="instrument">
+      <div class="grille" id="grille"></div>
+      <div class="keyboard-wrap" id="keyboard-wrap"></div>
+      <div class="pedal"></div>
+
+      <div class="controls">
+        <button class="btn" id="playBtn" onclick="playFurElise()">▶ Play Für Elise</button>
+        <button class="btn stop" id="stopBtn" onclick="stopMusic()">■ Stop</button>
+        <div class="tempo-wrap">
+          <label for="tempoSlider">Tempo</label>
+          <input type="range" min="40" max="160" value="76" id="tempoSlider" oninput="updateTempo(this.value)" />
+          <span id="tempoVal">76 BPM</span>
+        </div>
+        <span class="status" id="status">Ready</span>
+      </div>
+    </main>
+
+    <footer>
+      <p>Click any key to play · Use the slider to change tempo</p>
+    </footer>
+  </div>
+
+  <script src="harmonium.js"></script>
+</body>
+</html>
