@@ -115,6 +115,119 @@ function flashKey(note, ms) {
   }
 }
 
+// ─── Falling Notes Visualizer ────────────────────────────────────────────────
+const canvas = document.getElementById('waterfall');
+const canvasCtx = canvas.getContext('2d');
+
+// All notes visible on keyboard (white + black), ordered left to right
+const allVisibleNotes = [
+  'C4','Cs4','D4','Ds4','E4','F4','Fs4','G4','Gs4','A4','As4','B4',
+  'C5','Cs5','D5','Ds5','E5','F5'
+];
+
+// Color per note — melody gold, bass teal
+const melodyColor  = { fill: '#c8a030', glow: '#f0c060' };
+const bassColor    = { fill: '#2a8a7a', glow: '#40c0a8' };
+
+// Active falling blocks: { note, x, w, y, h, color, speed }
+let fallingBlocks = [];
+let animFrameId = null;
+
+function resizeCanvas() {
+  const wrap = canvas.parentElement;
+  canvas.width  = wrap.clientWidth;
+  canvas.height = 200;
+}
+resizeCanvas();
+window.addEventListener('resize', resizeCanvas);
+
+// Map a note name → x position + width on the canvas
+function noteToX(note) {
+  const idx = allVisibleNotes.indexOf(note);
+  if (idx === -1) return null;
+  const slotW = canvas.width / allVisibleNotes.length;
+  const isBlack = note.includes('s');
+  const w = isBlack ? slotW * 0.55 : slotW * 0.85;
+  const x = idx * slotW + (slotW - w) / 2;
+  return { x, w };
+}
+
+function spawnBlock(note, durationMs, isMelody) {
+  const pos = noteToX(note);
+  if (!pos) return;
+  const pxPerMs = canvas.height / 2000; // 2 seconds to fall the full height
+  const h = Math.max(8, durationMs * pxPerMs);
+  const color = isMelody ? melodyColor : bassColor;
+  fallingBlocks.push({ note, x: pos.x, w: pos.w, y: -h, h, color, active: true });
+}
+
+function drawWaterfall(timestamp) {
+  const W = canvas.width, H = canvas.height;
+  canvasCtx.clearRect(0, 0, W, H);
+
+  // Dark background with subtle grid lines
+  canvasCtx.fillStyle = '#0e0802';
+  canvasCtx.fillRect(0, 0, W, H);
+
+  // Faint vertical lane guides
+  allVisibleNotes.forEach((note, i) => {
+    const slotW = W / allVisibleNotes.length;
+    const isBlack = note.includes('s');
+    if (!isBlack) {
+      canvasCtx.fillStyle = 'rgba(255,200,80,0.03)';
+      canvasCtx.fillRect(i * slotW, 0, slotW, H);
+    }
+  });
+
+  // Hit line at bottom
+  canvasCtx.fillStyle = 'rgba(200,160,48,0.25)';
+  canvasCtx.fillRect(0, H - 6, W, 2);
+
+  // Draw & move blocks
+  const speed = 0.18; // px per ms — tune with tempo
+  fallingBlocks = fallingBlocks.filter(b => b.y < H + b.h);
+
+  fallingBlocks.forEach(b => {
+    b.y += speed * 16; // ~16ms per frame at 60fps
+
+    // Glow
+    const grad = canvasCtx.createLinearGradient(b.x, b.y, b.x, b.y + b.h);
+    grad.addColorStop(0, b.color.glow + 'cc');
+    grad.addColorStop(1, b.color.fill + '88');
+    canvasCtx.fillStyle = grad;
+    canvasCtx.beginPath();
+    canvasCtx.roundRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2, 3);
+    canvasCtx.fill();
+
+    // Bright top edge
+    canvasCtx.fillStyle = b.color.glow;
+    canvasCtx.fillRect(b.x + 2, b.y + 1, b.w - 4, 2);
+
+    // Flash when hitting the bottom
+    if (b.y + b.h >= H - 8 && b.y + b.h <= H + 10) {
+      canvasCtx.fillStyle = b.color.glow + '55';
+      canvasCtx.fillRect(b.x - 4, H - 20, b.w + 8, 20);
+    }
+  });
+
+  animFrameId = requestAnimationFrame(drawWaterfall);
+}
+
+function startWaterfall() {
+  if (animFrameId) cancelAnimationFrame(animFrameId);
+  fallingBlocks = [];
+  animFrameId = requestAnimationFrame(drawWaterfall);
+}
+
+function stopWaterfall() {
+  if (animFrameId) cancelAnimationFrame(animFrameId);
+  animFrameId = null;
+  fallingBlocks = [];
+  canvasCtx.clearRect(0, 0, canvas.width, canvas.height);
+  canvasCtx.fillStyle = '#0e0802';
+  canvasCtx.fillRect(0, 0, canvas.width, canvas.height);
+}
+
 // ─── Playback ─────────────────────────────────────────────────────────────────
 let allTimeouts = [];
 let isPlaying = false;
@@ -129,6 +242,7 @@ function playFurElise() {
   stopMusic();
   isPlaying = true;
   document.getElementById('status').textContent = 'Playing…';
+  startWaterfall();
 
   const ac = getCtx();
   const beatDur = 60 / bpm;
@@ -137,16 +251,31 @@ function playFurElise() {
   const maxBeat = Math.max(...allNotes.map(n => n[1] + n[2]));
   const melodySet = new Set(furElise.map(n => n[0] + '_' + n[1]));
 
+  // Pre-spawn falling blocks slightly ahead of audio so they land on the hit line
+  // when the note plays (travel time = canvas.height / speed / 1000 seconds ≈ 0.7s)
+  const travelOffsetMs = (canvas.height / 0.18 / 60) * 16;
+
   allNotes.forEach(([note, beat, dur]) => {
     if (!noteFreq[note]) return;
-    const t = startT + beat * beatDur;
     const isMelody = melodySet.has(note + '_' + beat);
+    const t = startT + beat * beatDur;
     playNote(noteFreq[note], t, dur * beatDur * 0.9, isMelody ? 0.15 : 0.09);
-    const delay = beat * beatDur * 1000;
-    const to = setTimeout(() => {
-      if (isPlaying) flashKey(note, dur * beatDur * 900);
-    }, delay + 100);
-    allTimeouts.push(to);
+
+    const audioDelay = beat * beatDur * 1000;
+    const visualDelay = Math.max(0, audioDelay - travelOffsetMs);
+    const durMs = dur * beatDur * 1000;
+
+    // Spawn the falling block
+    const spawnTo = setTimeout(() => {
+      if (isPlaying) spawnBlock(note, durMs, isMelody);
+    }, visualDelay);
+    allTimeouts.push(spawnTo);
+
+    // Flash key when note actually plays
+    const flashTo = setTimeout(() => {
+      if (isPlaying) flashKey(note, durMs * 0.9);
+    }, audioDelay + 100);
+    allTimeouts.push(flashTo);
   });
 
   const totalMs = (maxBeat * beatDur + 0.5) * 1000;
@@ -166,6 +295,7 @@ function stopMusic() {
   if (ctx) { try { ctx.close(); } catch (e) {} ctx = null; }
   document.getElementById('status').textContent = 'Stopped';
   document.querySelectorAll('.playing').forEach(el => el.classList.remove('playing'));
+  stopWaterfall();
 }
 
 // ─── Computer keyboard support ────────────────────────────────────────────────
